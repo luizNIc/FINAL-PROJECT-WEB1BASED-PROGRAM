@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Borrowings — UMU Library System</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-brand"><span class="icon"><img src="UMU LOGO.jpg" alt="UMU Logo" class="logo-icon" style="width: 50px; height: 50px; object-fit: contain;"></span> UMU <span>Library</span></div>
+    <nav class="topbar-nav">
+      <a href="books.html">Books</a>
+      <a href="borrowings.html" class="active" id="borrowLink">My Borrowings</a>
+    </nav>
+    <div class="topbar-user">
+      <span id="userLabel"></span>
+      <button class="logout-btn" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main-content">
+    <div class="page-header">
+      <div class="page-title">
+        <span id="pageTitle">My Borrowing History</span>
+        <small id="pageSub">Track books you have borrowed and returned</small>
+      </div>
+    </div>
+
+    <!-- Stats (admin only) -->
+    <div class="stats-row hidden" id="statsRow">
+      <div class="stat-card">
+        <div class="stat-num" id="statTotal">0</div>
+        <div class="stat-label">Total Records</div>
+      </div>
+      <div class="stat-card gold">
+        <div class="stat-num" id="statActive">0</div>
+        <div class="stat-label">Currently Borrowed</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-num" id="statReturned">0</div>
+        <div class="stat-label">Returned</div>
+      </div>
+    </div>
+
+    <div id="alert" class="alert hidden"></div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead id="tableHead"></thead>
+          <tbody id="tableBody">
+            <tr><td colspan="8" style="text-align:center;padding:40px;color:#9999aa;">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/shared.js"></script>
+<script>
+  let currentUser = null;
+
+  (async () => {
+    currentUser = await requireAuth();
+    initTopbar();
+    buildTableHead();
+    loadBorrowings();
+  })();
+
+  function initTopbar() {
+    const u = currentUser;
+    document.getElementById('userLabel').innerHTML =
+      `👤 ${escHtml(u.full_name)} <span class="role-badge">${u.role}</span>`;
+    if (u.role === 'admin') {
+      document.getElementById('pageTitle').textContent = 'All Borrowing Records';
+      document.getElementById('pageSub').textContent   = 'View and manage every borrowing in the system';
+      document.getElementById('borrowLink').textContent = 'All Borrowings';
+      document.getElementById('statsRow').classList.remove('hidden');
+    }
+  }
+
+  function buildTableHead() {
+    const head = document.getElementById('tableHead');
+    if (currentUser.role === 'admin') {
+      head.innerHTML = `<tr>
+        <th>#</th><th>Student</th><th>Reg No.</th>
+        <th>Book</th><th>Borrow Date</th><th>Due Date</th>
+        <th>Status</th><th>Action</th>
+      </tr>`;
+    } else {
+      head.innerHTML = `<tr>
+        <th>#</th><th>Book Title</th><th>Author</th>
+        <th>Borrow Date</th><th>Due Date</th><th>Status</th><th>Action</th>
+      </tr>`;
+    }
+  }
+
+  async function loadBorrowings() {
+    try {
+      const rows = await apiFetch('api/borrowings/');
+      renderTable(rows);
+      if (currentUser.role === 'admin') renderStats(rows);
+    } catch (e) { showAlert(document.getElementById('alert'), e.message); }
+  }
+
+  function renderStats(rows) {
+    document.getElementById('statTotal').textContent    = rows.length;
+    document.getElementById('statActive').textContent   = rows.filter(r => r.status === 'borrowed').length;
+    document.getElementById('statReturned').textContent = rows.filter(r => r.status === 'returned').length;
+  }
+
+  function renderTable(rows) {
+    const tbody   = document.getElementById('tableBody');
+    const isAdmin = currentUser.role === 'admin';
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8">
+        <div class="empty-state"><span class="icon">📭</span><p>No borrowing records yet.</p></div>
+      </td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map((r, i) => {
+      const badge = r.status === 'borrowed'
+        ? `<span class="badge badge-borrowed">Borrowed</span>`
+        : `<span class="badge badge-returned">Returned</span>`;
+      const action = r.status === 'borrowed'
+        ? `<button class="btn btn-success btn-sm" onclick="returnBook(${r.id})">Return</button>`
+        : `<span style="color:#9999aa;font-size:13px;">✓ Done</span>`;
+
+      return isAdmin
+        ? `<tr>
+            <td>${i+1}</td>
+            <td>${escHtml(r.full_name)}</td>
+            <td><code style="font-size:12px">${escHtml(r.reg_number)}</code></td>
+            <td>${escHtml(r.title)}</td>
+            <td>${fmtDate(r.borrow_date)}</td>
+            <td>${fmtDate(r.due_date)}</td>
+            <td>${badge}</td>
+            <td>${action}</td>
+           </tr>`
+        : `<tr>
+            <td>${i+1}</td>
+            <td>${escHtml(r.title)}</td>
+            <td>${escHtml(r.author)}</td>
+            <td>${fmtDate(r.borrow_date)}</td>
+            <td>${fmtDate(r.due_date)}</td>
+            <td>${badge}</td>
+            <td>${action}</td>
+           </tr>`;
+    }).join('');
+  }
+
+  async function returnBook(id) {
+    try {
+      const d = await apiFetch(`api/borrowings/?action=return&id=${id}`, 'PUT');
+      showAlert(document.getElementById('alert'), d.message, 'success');
+      loadBorrowings();
+    } catch (e) { showAlert(document.getElementById('alert'), e.message); }
+  }
+</script>
+</body>
+</html>

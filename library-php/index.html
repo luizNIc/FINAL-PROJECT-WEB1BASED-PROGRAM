@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — UMU Library System</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="auth-page">
+  <div class="auth-left">
+    <div class="auth-brand">
+      <span class="icon"><img src="UMU LOGO.jpg" alt="UMU Logo" class="logo-icon" style="width: 200px; height: 200px; object-fit: contain;"></span>
+      <h1>Uganda Martyrs University<br>Library System</h1>
+      <div class="divider"></div>
+      <p>CSC 2202 — Web-based System Programming<br>Semester 2, 2025/2026</p>
+    </div>
+  </div>
+
+  <div class="auth-right">
+    <div class="auth-box">
+      <h2>Welcome back</h2>
+      <p class="sub">Sign in to access the library</p>
+
+      <div id="alert" class="alert hidden"></div>
+
+      <div class="form-group">
+        <label for="email">Email Address</label>
+        <input type="email" id="email" placeholder="your@email.com" autocomplete="email" />
+      </div>
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="••••••••" />
+      </div>
+
+      <button class="btn btn-primary btn-block" id="loginBtn" onclick="doLogin()">Sign In</button>
+
+      <p class="auth-switch mt-10">No account? <a href="register.html">Register here</a></p>
+      <p style="text-align:center;margin-top:10px;font-size:12px;color:#bbb;">
+        Admin: admin@umu.ac.ug / password
+      </p>
+    </div>
+  </div>
+</div>
+
+<script src="js/shared.js"></script>
+<script>
+  redirectIfLoggedIn('books.html');
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+
+  async function doLogin() {
+    const alertEl  = document.getElementById('alert');
+    const btn      = document.getElementById('loginBtn');
+    const email    = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+
+    hideAlert(alertEl);
+    if (!email || !password) return showAlert(alertEl, 'Please enter your email and password.');
+
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    try {
+      await apiFetch('api/auth/?action=login', 'POST', { email, password });
+      window.location.href = 'books.html';
+    } catch (e) {
+      showAlert(alertEl, e.message);
+      btn.disabled = false;
+      btn.textContent = 'Sign In';
+    }
+  }
+</script>
+</body>
+</html>

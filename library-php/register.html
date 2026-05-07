@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register — UMU Library System</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="auth-page">
+  <div class="auth-left">
+    <div class="auth-brand">
+      <span class="icon"><img src="UMU LOGO.jpg" alt="UMU Logo" class="logo-icon" style="width: 50px; height: 50px; object-fit: contain;"></span>
+      <h1>Uganda Martyrs University<br>Library System</h1>
+      <div class="divider"></div>
+      <p>Create your student account to start borrowing books from the UMU library.</p>
+    </div>
+  </div>
+
+  <div class="auth-right">
+    <div class="auth-box">
+      <h2>Create Account</h2>
+      <p class="sub">Fill in your details to register</p>
+
+      <div id="alert" class="alert hidden"></div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label>Registration Number</label>
+          <input type="text" id="reg_number" placeholder="e.g. 21/U/0001" />
+        </div>
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" id="full_name" placeholder="Your full name" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="email" placeholder="your@email.com" />
+      </div>
+      <div class="form-group">
+        <label>Password <span style="color:#9999aa;font-weight:400;">(min 6 characters)</span></label>
+        <input type="password" id="password" placeholder="••••••••" />
+      </div>
+
+      <button class="btn btn-primary btn-block" id="regBtn" onclick="doRegister()">Create Account</button>
+      <p class="auth-switch mt-10">Already have an account? <a href="index.html">Sign in</a></p>
+    </div>
+  </div>
+</div>
+
+<script src="js/shared.js"></script>
+<script>
+  redirectIfLoggedIn('books.html');
+
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') doRegister(); });
+
+  async function doRegister() {
+    const alertEl    = document.getElementById('alert');
+    const btn        = document.getElementById('regBtn');
+    const reg_number = document.getElementById('reg_number').value.trim();
+    const full_name  = document.getElementById('full_name').value.trim();
+    const email      = document.getElementById('email').value.trim();
+    const password   = document.getElementById('password').value;
+
+    hideAlert(alertEl);
+    if (!reg_number || !full_name || !email || !password)
+      return showAlert(alertEl, 'All fields are required.');
+    if (password.length < 6)
+      return showAlert(alertEl, 'Password must be at least 6 characters.');
+
+    btn.disabled = true;
+    btn.textContent = 'Creating account…';
+    try {
+      await apiFetch('api/auth/?action=register', 'POST', { reg_number, full_name, email, password });
+      showAlert(alertEl, 'Registration successful! Redirecting to login…', 'success');
+      setTimeout(() => window.location.href = 'index.html', 2000);
+    } catch (e) {
+      showAlert(alertEl, e.message);
+      btn.disabled = false;
+      btn.textContent = 'Create Account';
+    }
+  }
+</script>
+</body>
+</html>

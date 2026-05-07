@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Books — UMU Library System</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-brand"><span class="icon"><img src="UMU LOGO.jpg" alt="UMU Logo" class="logo-icon" style="width: 50px; height: 50px; object-fit: contain;"></span> UMU <span>Library</span></div>
+    <nav class="topbar-nav">
+      <a href="books.html" class="active">Books</a>
+      <a href="borrowings.html" id="borrowLink">My Borrowings</a>
+    </nav>
+    <div class="topbar-user">
+      <span id="userLabel"></span>
+      <button class="logout-btn" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main-content">
+    <div class="page-header">
+      <div class="page-title">
+        <span id="pageTitle">Book Catalogue</span>
+        <small id="pageSub">Browse and borrow available books</small>
+      </div>
+      <button class="btn btn-gold hidden" id="addBtn" onclick="openAdd()">+ Add Book</button>
+    </div>
+
+    <div id="alert" class="alert hidden"></div>
+
+    <div class="search-bar">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="Search by title, author or category…" oninput="handleSearch()" />
+    </div>
+
+    <div class="books-grid" id="booksGrid">
+      <div class="empty-state" style="grid-column:1/-1"><span class="icon">⏳</span><p>Loading books…</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- Book Modal -->
+<div class="modal-overlay" id="bookModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">Add Book</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modalAlert" class="alert hidden"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Title *</label><input type="text" id="mTitle" placeholder="Book title" /></div>
+      <div class="form-group"><label>Author *</label><input type="text" id="mAuthor" placeholder="Author name" /></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>ISBN *</label><input type="text" id="mIsbn" placeholder="978-XXXXXXXXXX" /></div>
+      <div class="form-group"><label>Category</label><input type="text" id="mCategory" placeholder="e.g. Computer Science" /></div>
+    </div>
+    <div class="form-group"><label>Total Copies</label><input type="number" id="mCopies" min="1" value="1" /></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" id="saveBtn" onclick="saveBook()">Save Book</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/shared.js"></script>
+<script>
+  let currentUser = null;
+  let editingId   = null;
+  let searchTimer = null;
+
+  (async () => {
+    currentUser = await requireAuth();
+    initTopbar();
+    loadBooks();
+  })();
+
+  function initTopbar() {
+    const u = currentUser;
+    document.getElementById('userLabel').innerHTML =
+      `👤 ${escHtml(u.full_name)} <span class="role-badge">${u.role}</span>`;
+    if (u.role === 'admin') {
+      document.getElementById('addBtn').classList.remove('hidden');
+      document.getElementById('pageTitle').textContent = 'Manage Books';
+      document.getElementById('pageSub').textContent   = 'Add, edit or delete books in the catalogue';
+      document.getElementById('borrowLink').textContent = 'All Borrowings';
+    }
+  }
+
+  async function loadBooks(search = '') {
+    try {
+      const books = await apiFetch(`api/books/?search=${encodeURIComponent(search)}`);
+      renderBooks(books);
+    } catch (e) { showAlert(document.getElementById('alert'), e.message); }
+  }
+
+  function handleSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => loadBooks(document.getElementById('searchInput').value.trim()), 300);
+  }
+
+  function renderBooks(books) {
+    const grid = document.getElementById('booksGrid');
+    if (!books.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><span class="icon">📭</span><p>No books found.</p></div>`;
+      return;
+    }
+    const isAdmin = currentUser.role === 'admin';
+    grid.innerHTML = books.map(b => {
+      const avail = b.available_copies > 0;
+      const badge = avail
+        ? `<span class="badge badge-avail">✓ ${b.available_copies} available</span>`
+        : `<span class="badge badge-unavail">✗ Unavailable</span>`;
+
+      const actions = isAdmin
+        ? `<div class="book-actions">
+             <button class="btn btn-outline btn-sm" onclick="openEdit(${b.id})">✏ Edit</button>
+             <button class="btn btn-danger btn-sm"  onclick="deleteBook(${b.id})">🗑 Delete</button>
+           </div>`
+        : `<div class="book-actions">
+             <button class="btn btn-primary btn-sm" style="width:100%"
+               onclick="borrowBook(${b.id})" ${avail ? '' : 'disabled'}>
+               ${avail ? '📥 Borrow' : 'Not Available'}
+             </button>
+           </div>`;
+
+      return `<div class="book-card">
+        <div class="book-title">${escHtml(b.title)}</div>
+        <div class="book-author">✍ ${escHtml(b.author)}</div>
+        <div class="book-meta">ISBN: ${escHtml(b.isbn)}</div>
+        <div class="book-meta">📂 ${escHtml(b.category || 'General')}</div>
+        <div class="book-footer">${badge}<span style="font-size:12px;color:#9999aa;">${b.total_copies} total</span></div>
+        ${actions}
+      </div>`;
+    }).join('');
+  }
+
+  async function borrowBook(bookId) {
+    const alertEl = document.getElementById('alert');
+    try {
+      const d = await apiFetch('api/borrowings/?action=borrow', 'POST', { book_id: bookId });
+      showAlert(alertEl, d.message, 'success');
+      loadBooks(document.getElementById('searchInput').value.trim());
+    } catch (e) { showAlert(alertEl, e.message); }
+  }
+
+  function openAdd() {
+    editingId = null;
+    document.getElementById('modalTitle').textContent = 'Add New Book';
+    document.getElementById('saveBtn').textContent    = 'Add Book';
+    ['mTitle','mAuthor','mIsbn','mCategory'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('mCopies').value = 1;
+    hideAlert(document.getElementById('modalAlert'));
+    document.getElementById('bookModal').classList.add('open');
+  }
+
+  async function openEdit(id) {
+    try {
+      const b = await apiFetch(`api/books/?id=${id}`);
+      editingId = id;
+      document.getElementById('modalTitle').textContent = 'Edit Book';
+      document.getElementById('saveBtn').textContent    = 'Update Book';
+      document.getElementById('mTitle').value    = b.title;
+      document.getElementById('mAuthor').value   = b.author;
+      document.getElementById('mIsbn').value     = b.isbn;
+      document.getElementById('mCategory').value = b.category || '';
+      document.getElementById('mCopies').value   = b.total_copies;
+      hideAlert(document.getElementById('modalAlert'));
+      document.getElementById('bookModal').classList.add('open');
+    } catch (e) { showAlert(document.getElementById('alert'), e.message); }
+  }
+
+  function closeModal() {
+    document.getElementById('bookModal').classList.remove('open');
+  }
+
+  async function saveBook() {
+    const alertEl = document.getElementById('modalAlert');
+    const payload = {
+      title:        document.getElementById('mTitle').value.trim(),
+      author:       document.getElementById('mAuthor').value.trim(),
+      isbn:         document.getElementById('mIsbn').value.trim(),
+      category:     document.getElementById('mCategory').value.trim() || 'General',
+      total_copies: parseInt(document.getElementById('mCopies').value) || 1,
+    };
+    if (!payload.title || !payload.author || !payload.isbn)
+      return showAlert(alertEl, 'Title, author and ISBN are required.');
+
+    const btn = document.getElementById('saveBtn');
+    btn.disabled = true;
+    try {
+      if (editingId) {
+        await apiFetch(`api/books/?id=${editingId}`, 'PUT', payload);
+        showAlert(document.getElementById('alert'), 'Book updated successfully.', 'success');
+      } else {
+        await apiFetch('api/books/', 'POST', payload);
+        showAlert(document.getElementById('alert'), 'Book added successfully.', 'success');
+      }
+      closeModal();
+      loadBooks(document.getElementById('searchInput').value.trim());
+    } catch (e) { showAlert(alertEl, e.message); }
+    btn.disabled = false;
+  }
+
+  async function deleteBook(id) {
+    if (!confirm('Permanently delete this book?')) return;
+    try {
+      await apiFetch(`api/books/?id=${id}`, 'DELETE');
+      showAlert(document.getElementById('alert'), 'Book deleted.', 'success');
+      loadBooks(document.getElementById('searchInput').value.trim());
+    } catch (e) { showAlert(document.getElementById('alert'), e.message); }
+  }
+
+  document.getElementById('bookModal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+  });
+</script>
+</body>
+</html>
